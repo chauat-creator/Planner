@@ -101,7 +101,13 @@
   window.plannerPhoto = id => photos.get(id) || '';
   window.claude = { use: async name => { try { await started; } catch { return null; } return caps[name] || null; } };
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    /* Show a new version straight away, unless the owner has already started using this one. */
+    let used = !navigator.serviceWorker.controller;
+    for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => used = true, { once: true, capture: true });
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!used) { used = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 
   /* iPhone keeps a Home Screen app's data apart from Safari's, so ask people to install before they type anything. */
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

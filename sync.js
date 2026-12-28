@@ -176,12 +176,13 @@
     await write(rows);
     for (const [, k, v] of rows) if (v !== undefined) info.set(k, v);
   };
-  const stop = async () => { info.delete('code'); info.delete('when'); clearTimeout(timer); await write([['info', 'code'], ['info', 'when']]); show('off'); };
+  const stop = async () => { swapping = false; info.delete('code'); info.delete('when'); clearTimeout(timer); await write([['info', 'code'], ['info', 'when']]); show('off'); };
 
   const SAY = {
     working: 'Syncing…', offline: 'No internet right now. Your changes are saved here and will sync when you’re back online.',
     busy: 'GitHub isn’t answering right now. Your changes are saved here, and this will try again by itself.',
-    code: 'Your sync code stopped working, or wasn’t copied in full. Make a new one, then paste it here.',
+    code: 'GitHub didn’t accept that code. It may have expired, or it wasn’t copied in full. Copy it again, or make a new one with step 2.',
+    expired: 'Your sync code has expired or was deleted, so this device stopped syncing. Everything you typed is still safe here. Make a new code with step 2 and paste it in the box, on both devices.',
     permission: 'Your code can read your space but can’t save to it. You can fix the code you already have.',
     repo: `Your code is real, but it isn’t allowed into “${REPO}” yet. You can fix the code you already have.`,
     public: `Your “${REPO}” space is public, so nothing was sent. Change it to private on GitHub, then try again.`,
@@ -191,14 +192,15 @@
     repo: `<li><a href="${CODES}" target="_blank" rel="noopener">Open your codes on GitHub</a> and tap <b>Planner sync</b>, then <b>Edit</b>.</li><li>Under <b>Repository access</b>, pick <b>Only select repositories</b> and choose <b>${REPO}</b>. If it isn’t in the list, do step 1 above first.</li><li>Under <b>Permissions</b>, check that <b>Contents</b> says <b>Read and write</b>.</li><li>Save it, come back here and tap <b>Connect</b> again. The code stays the same.</li>`,
     permission: `<li><a href="${CODES}" target="_blank" rel="noopener">Open your codes on GitHub</a> and tap <b>Planner sync</b>, then <b>Edit</b>.</li><li>Under <b>Permissions</b>, set <b>Contents</b> to <b>Read and write</b> and save.</li><li>Come back here and try again. The code stays the same.</li>`
   };
-  const STUCK = ['code', 'permission', 'repo', 'public'];
-  let card;
+  const STUCK = ['expired', 'permission', 'repo', 'public'];
+  let card, swapping = false;
   const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : new Date(t).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
   const $ = s => card.querySelector(s);
   const show = s => {
+    if (s === 'code' && info.has('code') && !swapping) s = 'expired';
     state = s; if (!card) return;
-    const on = info.has('code');
-    $('#syOff').hidden = on; $('#syOn').hidden = !on;
+    const on = info.has('code'), form = !on || swapping || s === 'expired';
+    $('#syOff').hidden = !form; $('#syOn').hidden = form;
     $('#sySay').textContent = s === 'on' ? 'Synced ' + ago(info.get('when') || Date.now()) + '.' : SAY[s] || '';
     $('#syFix').innerHTML = FIX[s] || ''; $('#syFix').hidden = !FIX[s];
     $('#sySay').classList.toggle('bad', !!SAY[s] && !['working', 'offline', 'busy'].includes(s));
@@ -217,24 +219,25 @@
       <p class="quiet" style="margin-bottom:14px">Keep this planner the same on your iPhone and iPad.</p>
       <div id="syOff"><p style="margin-bottom:10px"><b>First device:</b></p><ol>
         <li><a href="${NEW_REPO}" target="_blank" rel="noopener">Make a private space</a> on GitHub. It’s already filled in, so scroll down and tap <b>Create repository</b>.</li>
-        <li><a href="${NEW_CODE}" target="_blank" rel="noopener">Make a sync code</a>. Under <b>Repository access</b>, pick <b>Only select repositories</b> and choose <b>${REPO}</b>. Tap <b>Generate token</b>, then copy the code.</li>
+        <li><a href="${NEW_CODE}" target="_blank" rel="noopener">Make a sync code</a>. Under <b>Repository access</b>, pick <b>Only select repositories</b> and choose <b>${REPO}</b>. Check that <b>Expiration</b> says <b>No expiration</b>. Tap <b>Generate token</b>, then copy the code.</li>
         <li>Paste the code here and tap <b>Connect</b>.</li></ol>
         <p style="margin:14px 0"><b>Second device:</b> on the first one, tap <b>Copy my sync code</b>. Then paste it here.</p>
         <form class="addrow" id="syForm"><input id="syCode" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your sync code" aria-label="Sync code"><button class="btn main">Connect</button></form>
         <p class="quiet" style="margin-top:12px">Treat the code like a password. Anyone who has it can read your planner.</p></div>
-      <div id="syOn" class="chips" hidden><button type="button" id="syNow">Sync now</button><button type="button" id="syCopy">Copy my sync code</button><button type="button" id="syStop">Stop syncing here</button></div>
+      <div id="syOn" class="chips" hidden><button type="button" id="syNow">Sync now</button><button type="button" id="syCopy">Copy my sync code</button><button type="button" id="sySwap">Use a new code</button><button type="button" id="syStop">Stop syncing here</button></div>
       <p class="say" id="sySay" role="status"></p><ol id="syFix" hidden></ol>`;
     document.querySelector('#p-my-settings .blocks').prepend(card);
     document.querySelector('#menu footer').append(go);
     document.body.append(alarm);
     $('#syForm').onsubmit = async e => {
       e.preventDefault(); const b = $('#syForm button'); b.disabled = true; show('working');
-      try { await started; await connect($('#syCode').value.trim()); $('#syCode').value = ''; await sync(); if (state === 'on' && docs.has('me/profile')) window.scrollTo(0, 0); }
+      try { await started; await connect($('#syCode').value.trim()); $('#syCode').value = ''; swapping = false; await sync(); if (state === 'on' && docs.has('me/profile')) window.scrollTo(0, 0); }
       catch (x) { show(x.kind || 'busy'); }
       b.disabled = false;
     };
     $('#syNow').onclick = () => { show('working'); sync(); };
     $('#syCopy').onclick = async () => { try { await navigator.clipboard.writeText(info.get('code')); $('#sySay').textContent = 'Copied. Paste it into Settings on your other device.'; } catch { $('#sySay').textContent = 'Copying didn’t work. Try again.'; } };
+    $('#sySwap').onclick = () => { swapping = true; show('swap'); $('#syCode').focus(); };
     $('#syStop').onclick = stop;
     const other = document.createElement('button'); other.type = 'button'; other.textContent = 'Sync from my other device';
     other.onclick = openCard;
