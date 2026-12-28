@@ -1,0 +1,35 @@
+{
+ "name": "2027 life planner",
+ "short_name": "Planner",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#efe3d8",
+ "theme_color": "#e9cdb9",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
