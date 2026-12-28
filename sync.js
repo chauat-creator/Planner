@@ -7,6 +7,7 @@
   const API = window.PLANNER_SYNC_API || 'https://api.github.com', REPO = 'planner-data';
   const NEW_REPO = `https://github.com/new?name=${REPO}&visibility=private&description=My+planner+sync`;
   const NEW_CODE = 'https://github.com/settings/personal-access-tokens/new?name=Planner+sync&description=Lets+my+planner+app+sync&contents=write&expires_in=none';
+  const CODES = 'https://github.com/settings/personal-access-tokens';
   const ID = /^(?!__proto__$)[\w-]{1,80}$/;
   let state = 'off', running = false, again = false, timer = 0;
 
@@ -181,10 +182,14 @@
     working: 'Syncing…', offline: 'No internet right now. Your changes are saved here and will sync when you’re back online.',
     busy: 'GitHub isn’t answering right now. Your changes are saved here, and this will try again by itself.',
     code: 'Your sync code stopped working, or wasn’t copied in full. Make a new one, then paste it here.',
-    permission: 'This code can’t save. Make a new one with “Contents” set to “Read and write”.',
-    repo: `The code works, but it can’t reach your “${REPO}” space. Check that the space exists and that you picked it when making the code.`,
+    permission: 'Your code can read your space but can’t save to it. You can fix the code you already have.',
+    repo: `Your code is real, but it isn’t allowed into “${REPO}” yet. You can fix the code you already have.`,
     public: `Your “${REPO}” space is public, so nothing was sent. Change it to private on GitHub, then try again.`,
     paste: 'That doesn’t look like a sync code. It’s one long line that starts with github_pat_.'
+  };
+  const FIX = {
+    repo: `<li><a href="${CODES}" target="_blank" rel="noopener">Open your codes on GitHub</a> and tap <b>Planner sync</b>, then <b>Edit</b>.</li><li>Under <b>Repository access</b>, pick <b>Only select repositories</b> and choose <b>${REPO}</b>. If it isn’t in the list, do step 1 above first.</li><li>Under <b>Permissions</b>, check that <b>Contents</b> says <b>Read and write</b>.</li><li>Save it, come back here and tap <b>Connect</b> again. The code stays the same.</li>`,
+    permission: `<li><a href="${CODES}" target="_blank" rel="noopener">Open your codes on GitHub</a> and tap <b>Planner sync</b>, then <b>Edit</b>.</li><li>Under <b>Permissions</b>, set <b>Contents</b> to <b>Read and write</b> and save.</li><li>Come back here and try again. The code stays the same.</li>`
   };
   const STUCK = ['code', 'permission', 'repo', 'public'];
   let card;
@@ -195,11 +200,17 @@
     const on = info.has('code');
     $('#syOff').hidden = on; $('#syOn').hidden = !on;
     $('#sySay').textContent = s === 'on' ? 'Synced ' + ago(info.get('when') || Date.now()) + '.' : SAY[s] || '';
+    $('#syFix').innerHTML = FIX[s] || ''; $('#syFix').hidden = !FIX[s];
+    $('#sySay').classList.toggle('bad', !!SAY[s] && !['working', 'offline', 'busy'].includes(s));
+    go.textContent = on ? (STUCK.includes(s) ? 'Fix syncing' : 'Syncing is on') : 'Sync my devices';
     alarm.hidden = !(on && STUCK.includes(s));
   };
+  const openCard = () => { location.hash = 'my-settings'; document.getElementById('app').classList.remove('open'); document.getElementById('openMenu').setAttribute('aria-expanded', 'false'); setTimeout(() => card.scrollIntoView({ block: 'start' }), 100); };
+  const go = document.createElement('button');
+  go.id = 'syGo'; go.type = 'button'; go.className = 'say'; go.textContent = 'Sync my devices'; go.onclick = openCard;
   const alarm = document.createElement('button');
   alarm.id = 'syAlarm'; alarm.type = 'button'; alarm.className = 'btn'; alarm.hidden = true; alarm.textContent = 'Your devices stopped syncing. Tap to fix it.';
-  alarm.onclick = () => { location.hash = 'my-settings'; setTimeout(() => card.scrollIntoView({ block: 'center' }), 100); };
+  alarm.onclick = openCard;
   addEventListener('DOMContentLoaded', async () => {
     card = document.createElement('div'); card.className = 'card'; card.id = 'syncCard';
     card.innerHTML = `<div class="row"><h2>Sync my devices</h2></div>
@@ -212,8 +223,9 @@
         <form class="addrow" id="syForm"><input id="syCode" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your sync code" aria-label="Sync code"><button class="btn main">Connect</button></form>
         <p class="quiet" style="margin-top:12px">Treat the code like a password. Anyone who has it can read your planner.</p></div>
       <div id="syOn" class="chips" hidden><button type="button" id="syNow">Sync now</button><button type="button" id="syCopy">Copy my sync code</button><button type="button" id="syStop">Stop syncing here</button></div>
-      <p class="say" id="sySay" role="status" style="margin-top:12px"></p>`;
-    document.getElementById('bkFile').closest('.card').before(card);
+      <p class="say" id="sySay" role="status"></p><ol id="syFix" hidden></ol>`;
+    document.querySelector('#p-my-settings .blocks').prepend(card);
+    document.querySelector('#menu footer').append(go);
     document.body.append(alarm);
     $('#syForm').onsubmit = async e => {
       e.preventDefault(); const b = $('#syForm button'); b.disabled = true; show('working');
@@ -225,7 +237,7 @@
     $('#syCopy').onclick = async () => { try { await navigator.clipboard.writeText(info.get('code')); $('#sySay').textContent = 'Copied. Paste it into Settings on your other device.'; } catch { $('#sySay').textContent = 'Copying didn’t work. Try again.'; } };
     $('#syStop').onclick = stop;
     const other = document.createElement('button'); other.type = 'button'; other.textContent = 'Sync from my other device';
-    other.onclick = () => { location.hash = 'my-settings'; setTimeout(() => { card.scrollIntoView({ block: 'start' }); $('#syCode').focus(); }, 100); };
+    other.onclick = openCard;
     document.querySelector('#welcome .chips').append(other);
     try { await started; } catch { return; }
     show(info.has('code') ? 'working' : 'off'); sync();
