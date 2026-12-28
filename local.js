@@ -101,12 +101,52 @@
   window.plannerPhoto = id => photos.get(id) || '';
   window.claude = { use: async name => { try { await started; } catch { return null; } return caps[name] || null; } };
 
+  /* Updates. Look for a new version when the app opens, when it comes back to the front and every half hour.
+     A new version shows by itself only if nothing has been touched since; otherwise a button offers it,
+     so nothing half typed is ever lost. */
   if ('serviceWorker' in navigator) {
-    /* Show a new version straight away, unless the owner has already started using this one. */
-    let used = !navigator.serviceWorker.controller;
-    for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => used = true, { once: true, capture: true });
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!used) { used = true; location.reload(); } });
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    const sw = navigator.serviceWorker, had = !!sw.controller, q = s => document.querySelector(s);
+    const DRAFTS = ['newTodo', 'newNeed'], KEY = 'planner-drafts';
+    let reg = null, used = !had, ready = false, going = false;
+    const typing = () => !!q('dialog[open]') || !!document.activeElement?.matches?.('textarea, input:not([type=checkbox])') || [...DRAFTS, 'syCode'].some(i => q('#' + i)?.value);
+    const say = t => { const e = q('#upSay'); if (e) e.textContent = t; };
+    const go = async () => {
+      if (going) return; going = true;
+      document.activeElement?.blur?.();
+      try { sessionStorage.setItem(KEY, JSON.stringify(DRAFTS.map(i => q('#' + i)?.value || ''))); } catch {}
+      await new Promise(r => setTimeout(r, 300));
+      for (let i = 0; i < 40 && /Saving/.test(q('[data-status]')?.textContent || ''); i++) await new Promise(r => setTimeout(r, 100));
+      location.reload();
+    };
+    const offer = () => {
+      if (!ready || going) return;
+      if (!used && !typing()) { go(); return; }
+      say('A new version is ready.');
+      if (q('#newVer') || !document.body) return;
+      const b = document.createElement('button'); b.id = 'newVer'; b.innerHTML = 'New version ready. <b>Tap to update</b>'; b.onclick = go; document.body.append(b);
+    };
+    const found = () => { if (had && !ready) { ready = true; offer(); } };
+    let last = 0;
+    const check = async () => { if (!reg) return false; last = Date.now(); await reg.update(); return !!(reg.installing || reg.waiting); };
+    for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => used = true, { capture: true, passive: true });
+    sw.addEventListener('controllerchange', found);
+    const front = () => { if (document.visibilityState !== 'visible') return; used = !had; if (ready) offer(); else if (Date.now() - last > 20000) check().catch(() => {}); };
+    document.addEventListener('visibilitychange', front); addEventListener('pageshow', e => { if (e.persisted) front(); }); addEventListener('online', () => check().catch(() => {}));
+    setInterval(() => { if (document.visibilityState === 'visible') check().catch(() => {}); }, 30 * 60000);
+    sw.register('sw.js', { updateViaCache: 'none' }).then(r => { reg = r; last = Date.now(); }).catch(() => {});
+    addEventListener('DOMContentLoaded', () => {
+      try { const d = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); d?.forEach((v, i) => { const e = q('#' + DRAFTS[i]); if (v && e && !e.value) e.value = v; }); } catch {}
+      const box = q('#p-my-settings .blocks'); if (!box) return;
+      const c = document.createElement('div'); c.className = 'card';
+      c.innerHTML = '<div class="row sp"><h2>App updates</h2><button class="btn" id="upGo">Check for updates</button></div><p class="quiet" id="upSay" role="status">New versions arrive by themselves. What you typed stays put.</p>';
+      box.append(c);
+      q('#upGo').onclick = async () => {
+        if (ready) { go(); return; }
+        say('Checking…');
+        try { if (!reg || navigator.onLine === false) throw 0; if (await check()) { say('Getting the new version…'); } else if (!ready) say('You have the newest version.'); }
+        catch { say('Couldn’t check. Make sure you’re online, then try again.'); }
+      };
+    });
   }
 
   /* iPhone keeps a Home Screen app's data apart from Safari's, so ask people to install before they type anything. */
